@@ -1,16 +1,24 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
-  check:
+  python:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,28 +29,34 @@ jobs:
       - run: python -m pip install ruff==0.16.10
       - run: ruff check --select E9,F63,F7,F82 tests
       - run: python -m unittest discover -s tests -v
-  python-components:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        component: [agent-monitor, swarm-contract, effect-gate-template, safe-api, skills]
-    defaults:
-      run:
-        working-directory: components/${{ matrix.component }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.11'
-      - run: python -m pip install ruff==0.16.10
-      - run: python -m unittest discover -s tests -v
-      - run: ruff check --select E9,F63,F7,F82 .
-      - if: matrix.component == 'swarm-contract' || matrix.component == 'effect-gate-template'
-        run: ruff check . && ruff format --check .
+      - name: Component tests
+        # One runner tests all five components. The loop runs every component
+        # and fails at the end, so one failure does not hide another.
+        run: |
+          check_component() {
+            cd "components/$1" || return 1
+            python -m unittest discover -s tests -v || return 1
+            ruff check --select E9,F63,F7,F82 . || return 1
+            case "$1" in
+              swarm-contract|effect-gate-template)
+                ruff check . || return 1
+                ruff format --check . || return 1
+                ;;
+            esac
+          }
+          failed=()
+          for component in agent-monitor swarm-contract effect-gate-template safe-api skills; do
+            echo "::group::$component"
+            if ! (check_component "$component"); then
+              failed+=("$component")
+              echo "::error title=$component::component checks failed"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "failed components: ${failed[*]}"
+            exit 1
+          fi
   observer-daemon:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
