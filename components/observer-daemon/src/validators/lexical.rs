@@ -23,7 +23,7 @@ pub fn validate_monotony(text: &str, config: &LexicalConfig) -> Vec<Issue> {
         .into_iter()
         .filter(|(_, count)| *count >= config.verb_monotony_threshold)
         .collect();
-    monotone.sort_by(|a, b| b.1.cmp(&a.1));
+    monotone.sort_by_key(|a| std::cmp::Reverse(a.1));
 
     for (verb, count) in monotone.iter().take(3) {
         if total_deduction >= config.max_deduction {
