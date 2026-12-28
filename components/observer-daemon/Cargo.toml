@@ -8,7 +8,7 @@ description = "Score agent responses against configured writing rules. Inspect C
 authors = ["Victor Valentine Romo <victor@scalewithsearch.com>"]
 
 [dependencies]
-toml = "0.8"
+toml = "1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
